@@ -4,7 +4,7 @@
 	"type": "module",
 	"scripts": {
 		"postinstall": "bun scripts/postinstall.ts",
-		"check-types": "tsc --noEmit --pretty",
+		"check-types": "tsc --noEmit --pretty && bun run --cwd ui check-types",
 		"build": "bun scripts/build.ts"
 	},
 	"devDependencies": {
