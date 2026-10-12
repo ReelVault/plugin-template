@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { detach } from "./detach";
 import { usePluginHost } from "./host-context";
 
 export function TemplatePage() {
@@ -22,7 +23,7 @@ export function TemplatePage() {
 					Locale: {host.context.locale} · Theme: {host.context.theme}
 				</p>
 				<div className="row">
-					<button type="button" className="primary" onClick={() => void callBackend()}>
+					<button type="button" className="primary" onClick={() => detach(callBackend())}>
 						Call backend /hello
 					</button>
 				</div>

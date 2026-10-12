@@ -4,13 +4,18 @@
 	"type": "module",
 	"scripts": {
 		"postinstall": "bun scripts/postinstall.ts",
+		"lint": "biome check . && oxlint --type-aware",
+		"lint:fix": "biome check --write .",
 		"check-types": "tsc --noEmit --pretty && bun run --cwd ui check-types",
 		"build": "bun scripts/build.ts"
 	},
 	"devDependencies": {
-		"@reelvault/sdk": "^1.1.1",
-		"@types/bun": "^1.4.0",
+		"@biomejs/biome": "^2.5.15",
+		"@reelvault/sdk": "^1.3.0",
+		"@types/bun": "^1.4.3",
 		"fflate": "^0.8.3",
+		"oxlint": "^1.87.0",
+		"oxlint-tsgolint": "^7.0.2004",
 		"typescript": "^7.0.2"
 	}
 }
