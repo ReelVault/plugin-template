@@ -9,6 +9,7 @@ export default definePlugin(config, {
 			route({
 				method: "GET",
 				path: "/hello",
+				access: "user",
 				query: t.Object({ name: t.Optional(t.String()) }),
 				handler: ({ query }) => ok({ message: `${host.config.greeting}, ${query.name ?? "world"}!` }),
 			}),
@@ -19,6 +20,7 @@ export default definePlugin(config, {
 			route({
 				method: "POST",
 				path: "/visits",
+				access: "user",
 				handler: async () => {
 					const next = await updateStored(host.storage, "visits", Counter, (previous) => ({ value: (previous?.value ?? 0) + 1 }));
 					return ok(next);

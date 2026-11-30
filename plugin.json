@@ -4,5 +4,15 @@
 	"version": "1.0.0",
 	"entry": "./index.ts",
 	"description": "A minimal ReelVault plugin — duplicate this directory to start your own.",
-	"capabilities": ["httpRoute", "storage"]
+	"apiVersion": 2,
+	"minServerVersion": "1.4.0",
+	"capabilities": ["httpRoute", "storage"],
+	"permissions": [
+		{ "name": "httpRoute", "reason": "Registers the /hello and /visits HTTP endpoints." },
+		{ "name": "storage", "reason": "Persists the /visits counter between requests." }
+	],
+	"contributes": {
+		"routes": [{ "method": "GET", "path": "/hello", "access": "user" }, { "method": "POST", "path": "/visits", "access": "user" }],
+		"ui": "./ui.json"
+	}
 }

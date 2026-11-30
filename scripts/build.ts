@@ -20,14 +20,13 @@ const STAGING_DIR = join(DIST_DIR, ".build");
 const SCHEMA_FILE_PATTERN = /^schema(-[a-z0-9]+)?\.ts$/;
 const TS_EXTENSION = /\.(ts|tsx)$/;
 
-interface PluginManifest {
+type PluginManifest = Record<string, unknown> & {
 	id: string;
 	name: string;
 	version: string;
-	description?: string;
 	entry: string;
-	capabilities?: string[];
-}
+	capabilities: string[];
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -37,20 +36,31 @@ function parsePluginManifest(raw: string): PluginManifest {
 	const value: unknown = JSON.parse(raw);
 	if (!isRecord(value)) throw new Error("plugin.json must contain a JSON object");
 
-	const { id, name, version, entry } = value;
+	const { id, name, version, entry, capabilities } = value;
 	if (typeof id !== "string" || typeof name !== "string" || typeof version !== "string" || typeof entry !== "string") {
 		throw new Error("plugin.json is missing required string fields (id, name, version, entry)");
 	}
-	if (!Array.isArray(value.capabilities) || value.capabilities.length === 0) {
+	if (!Array.isArray(capabilities) || capabilities.length === 0) {
 		throw new Error("plugin.json must declare a non-empty capabilities array");
 	}
-
-	const manifest: PluginManifest = { id, name, version, entry };
-	if (typeof value.description === "string") manifest.description = value.description;
-	if (value.capabilities.every((capability): capability is string => typeof capability === "string")) {
-		manifest.capabilities = value.capabilities;
+	if (!capabilities.every((capability): capability is string => typeof capability === "string")) {
+		throw new Error("plugin.json capabilities must be strings");
 	}
-	return manifest;
+
+	// Validate the required fields, then pass every field through: v2 declarations
+	// (apiVersion, permissions, contributes, ...) must reach the installed package.
+	return { ...value, id, name, version, entry, capabilities };
+}
+
+/** Fails the build if a future refactor starts dropping manifest fields again. */
+function assertManifestFieldsPreserved(raw: string, staged: PluginManifest): void {
+	const source: unknown = JSON.parse(raw);
+	if (!isRecord(source)) throw new Error("plugin.json must contain a JSON object");
+
+	for (const [key, value] of Object.entries(source)) {
+		if (key === "entry") continue; // deliberately rewritten to the bundled path
+		if (!Bun.deepEquals(staged[key], value)) throw new Error(`Build dropped or changed plugin.json field '${key}'`);
+	}
 }
 
 async function* walk(directory: string): AsyncGenerator<[string, Uint8Array]> {
@@ -140,8 +150,37 @@ async function copyIfPresent(sourceDir: string, fileName: string): Promise<void>
 	}
 }
 
+const DEV_UI_PATH_PREFIX = "./ui/dist/";
+const PACKAGED_UI_PATH_PREFIX = "./dist/ui/";
+
+/** Rewrites source-checkout UI paths to the layout used inside the zip. */
+function rewriteUiPaths(value: unknown): unknown {
+	if (Array.isArray(value)) return value.map((item) => rewriteUiPaths(item));
+	if (!isRecord(value)) return value;
+
+	const result: Record<string, unknown> = {};
+	for (const [key, field] of Object.entries(value)) {
+		if ((key === "entry" || key === "schemaRef") && typeof field === "string" && field.startsWith(DEV_UI_PATH_PREFIX)) {
+			result[key] = `${PACKAGED_UI_PATH_PREFIX}${field.slice(DEV_UI_PATH_PREFIX.length)}`;
+		} else {
+			result[key] = rewriteUiPaths(field);
+		}
+	}
+	return result;
+}
+
+/** The source ui.json keeps ui/dist paths for the host; only the zip gets dist/ui paths. */
+async function stageUiManifest(sourceDir: string): Promise<void> {
+	const source = join(sourceDir, "ui.json");
+	if (!(await Bun.file(source).exists())) return;
+
+	const manifest: unknown = JSON.parse(await readFile(source, "utf8"));
+	await Bun.write(join(STAGING_DIR, "ui.json"), `${JSON.stringify(rewriteUiPaths(manifest), null, "\t")}\n`);
+}
+
 const sourceDir = ROOT;
-const manifest = parsePluginManifest(await readFile(join(sourceDir, "plugin.json"), "utf8"));
+const manifestRaw = await readFile(join(sourceDir, "plugin.json"), "utf8");
+const manifest = parsePluginManifest(manifestRaw);
 
 await rm(STAGING_DIR, { recursive: true, force: true });
 await mkdir(join(STAGING_DIR, "dist"), { recursive: true });
@@ -153,8 +192,9 @@ await buildSchemas(sourceDir);
 await stageUiAssets(sourceDir);
 
 const stagedManifest: PluginManifest = { ...manifest, entry: bundledEntry };
+assertManifestFieldsPreserved(manifestRaw, stagedManifest);
 await Bun.write(join(STAGING_DIR, "plugin.json"), `${JSON.stringify(stagedManifest, null, "\t")}\n`);
-await copyIfPresent(sourceDir, "ui.json");
+await stageUiManifest(sourceDir);
 await copyIfPresent(sourceDir, "catalog.json");
 await copyIfPresent(sourceDir, "README.md");
 await copyIfPresent(sourceDir, "LICENSE");
